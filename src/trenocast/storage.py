@@ -17,8 +17,9 @@ CREATE TABLE IF NOT EXISTS trains (
     number        INTEGER NOT NULL,
     category      TEXT,
     origin_code   TEXT NOT NULL,
-    departure_ms  INTEGER NOT NULL,
+    departure_ms  INTEGER NOT NULL,  -- midnight of the travel day (ViaggiaTreno run id)
     destination   TEXT,
+    scheduled_ms  INTEGER,           -- scheduled departure from the board station
     on_corridor   INTEGER,           -- NULL = unknown yet, 1 = serves both ends, 0 = not
     finished      INTEGER NOT NULL DEFAULT 0,
     first_seen_ms INTEGER NOT NULL
@@ -60,23 +61,28 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path)
         self.db.executescript(SCHEMA)
+        cols = {row[1] for row in self.db.execute("PRAGMA table_info(trains)")}
+        if "scheduled_ms" not in cols:  # databases created by v0.1.0
+            self.db.execute("ALTER TABLE trains ADD COLUMN scheduled_ms INTEGER")
 
     def close(self) -> None:
         self.db.close()
 
     def add_train(self, dep: Departure, now_ms: int) -> None:
         self.db.execute(
-            "INSERT OR IGNORE INTO trains (train_key, number, category, origin_code, departure_ms, destination, first_seen_ms)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (dep.key, dep.number, dep.category, dep.origin_code, dep.departure_ms, dep.destination, now_ms),
+            "INSERT INTO trains (train_key, number, category, origin_code, departure_ms, destination, scheduled_ms,"
+            " first_seen_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(train_key) DO UPDATE SET scheduled_ms = COALESCE(trains.scheduled_ms, excluded.scheduled_ms)",
+            (dep.key, dep.number, dep.category, dep.origin_code, dep.departure_ms, dep.destination, dep.scheduled_ms, now_ms),
         )
 
     def active_trains(self, now_ms: int, max_age_h: float = 8) -> list[tuple[str, str, int, int]]:
-        """Trains not finished, not known to be off-corridor, departed within max_age_h."""
+        """Trains not finished, not known to be off-corridor, scheduled to leave the board station within max_age_h."""
         cutoff = now_ms - int(max_age_h * 3600 * 1000)
         rows = self.db.execute(
             "SELECT train_key, origin_code, number, departure_ms FROM trains"
-            " WHERE finished = 0 AND (on_corridor IS NULL OR on_corridor = 1) AND departure_ms >= ?",
+            " WHERE finished = 0 AND (on_corridor IS NULL OR on_corridor = 1)"
+            " AND COALESCE(scheduled_ms, departure_ms) >= ?",
             (cutoff,),
         )
         return list(rows)

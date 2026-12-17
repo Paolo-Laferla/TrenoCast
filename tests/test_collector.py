@@ -6,16 +6,18 @@ from trenocast.collector import BOLOGNA_CENTRALE, MILANO_CENTRALE, poll_once
 from trenocast.storage import Store
 from trenocast.viaggiatreno import format_query_time, parse_board, parse_stops, serves_in_order
 
-T0 = 1_797_520_000_000  # a departure time in ms
+MIDNIGHT = 1_797_462_000_000  # 17 Dec 2026 00:00 Rome: what dataPartenzaTreno really holds
+T0 = MIDNIGHT + 17 * 3_600_000  # 17:00, the scheduled departure (orarioPartenza)
 
 
-def board_row(number, origin="S05043", dep_ms=T0, dest="MILANO CENTRALE"):
+def board_row(number, origin="S05043", dep_ms=MIDNIGHT, dest="MILANO CENTRALE"):
     return {
         "numeroTreno": number,
         "categoriaDescrizione": " FR ",
         "codOrigine": origin,
         "dataPartenzaTreno": dep_ms,
         "destinazione": dest,
+        "orarioPartenza": T0,
         "ritardo": 3,
     }
 
@@ -60,7 +62,8 @@ def test_parse_board_skips_malformed_rows():
     deps = parse_board([board_row(9525), {"numeroTreno": "x"}])
     assert [d.number for d in deps] == [9525]
     assert deps[0].category == "FR"
-    assert deps[0].key == f"S05043|9525|{T0}"
+    assert deps[0].key == f"S05043|9525|{MIDNIGHT}"
+    assert deps[0].scheduled_ms == T0
 
 
 def test_serves_in_order():
@@ -98,3 +101,28 @@ def test_poll_survives_source_errors(tmp_path):
 
     r = poll_once(Broken(), Store(tmp_path / "t.sqlite"), datetime.now(timezone.utc))
     assert r.errors == 2 and r.trains_seen == 0
+
+
+def test_evening_trains_are_polled_although_run_id_is_midnight(tmp_path):
+    """Regression: dataPartenzaTreno is midnight, so filtering on it dropped every train after 08:00."""
+    store = Store(tmp_path / "t.sqlite")
+    evening = datetime.fromtimestamp((T0 + 3_000_000) / 1000, timezone.utc)  # 17:50, >8h after midnight
+    assert poll_once(FakeSource(), store, evening).snapshots == 1
+
+
+def test_old_database_gets_scheduled_column(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.sqlite"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE trains (train_key TEXT PRIMARY KEY, number INTEGER NOT NULL, category TEXT, origin_code TEXT NOT NULL,"
+        " departure_ms INTEGER NOT NULL, destination TEXT, on_corridor INTEGER, finished INTEGER NOT NULL DEFAULT 0,"
+        " first_seen_ms INTEGER NOT NULL)"
+    )
+    db.execute(f"INSERT INTO trains VALUES ('S05043|9525|{MIDNIGHT}', 9525, 'FR', 'S05043', {MIDNIGHT}, 'MILANO', NULL, 0, 1)")
+    db.commit()
+    db.close()
+    store = Store(path)
+    evening = datetime.fromtimestamp((T0 + 3_000_000) / 1000, timezone.utc)
+    assert poll_once(FakeSource(), store, evening).snapshots == 1

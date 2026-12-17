@@ -17,7 +17,8 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-BASE_URL = "https://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno"
+# The https address only redirects (301) to plain http, so call http directly.
+BASE_URL = "http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno"
 ROME = ZoneInfo("Europe/Rome")
 USER_AGENT = "TrenoCast/0.1 (research collector; low request rate)"
 
@@ -34,9 +35,10 @@ class Departure:
     number: int
     category: str
     origin_code: str
-    departure_ms: int
+    departure_ms: int  # dataPartenzaTreno: midnight of the travel day, used to identify the run
     destination: str
     delay_min: int | None
+    scheduled_ms: int  # orarioPartenza: scheduled departure from the board's station
 
     @property
     def key(self) -> str:
@@ -56,6 +58,7 @@ def parse_board(items: list[dict[str, Any]]) -> list[Departure]:
                     departure_ms=int(item["dataPartenzaTreno"]),
                     destination=(item.get("destinazione") or item.get("origine") or "").strip(),
                     delay_min=item.get("ritardo"),
+                    scheduled_ms=int(item.get("orarioPartenza") or item.get("orarioArrivo") or item["dataPartenzaTreno"]),
                 )
             )
         except (KeyError, TypeError, ValueError):
