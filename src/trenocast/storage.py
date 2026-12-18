@@ -59,7 +59,8 @@ class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path)
+        # Wait for another run (e.g. a manual one) instead of failing with "database is locked".
+        self.db = sqlite3.connect(self.path, timeout=120)
         self.db.executescript(SCHEMA)
         cols = {row[1] for row in self.db.execute("PRAGMA table_info(trains)")}
         if "scheduled_ms" not in cols:  # databases created by v0.1.0
