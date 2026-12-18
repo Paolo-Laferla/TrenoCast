@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from trenocast.collector import BOLOGNA_CENTRALE, MILANO_CENTRALE, poll_once
+from trenocast.collector import BOLOGNA_CENTRALE, BOLOGNA_CENTRALE_AV, MILANO_CENTRALE, poll_once
 from trenocast.storage import Store
 from trenocast.viaggiatreno import format_query_time, parse_board, parse_stops, serves_in_order
 
@@ -126,3 +126,41 @@ def test_old_database_gets_scheduled_column(tmp_path):
     store = Store(path)
     evening = datetime.fromtimestamp((T0 + 3_000_000) / 1000, timezone.utc)
     assert poll_once(FakeSource(), store, evening).snapshots == 1
+
+
+def test_frecciarossa_via_bologna_av_platforms_counts(tmp_path):
+    """Regression: most Frecciarossas stop at BOLOGNA C.LE/AV (S05046), not S05043."""
+    src = FakeSource()
+    src.boards[BOLOGNA_CENTRALE] = [board_row(9610, origin="S08409", dest="MILANO CENTRALE")]
+    src.status[9610] = {
+        "fermate": [
+            stop("S08409", "ROMA TERMINI", 1, T0 - 7_000_000),
+            stop(BOLOGNA_CENTRALE_AV, "BOLOGNA C.LE/AV", 2, T0),
+            stop("S01700", "MILANO C.LE", 3, T0 + 3_600_000),
+        ]
+    }
+    store = Store(tmp_path / "t.sqlite")
+    assert poll_once(src, store, datetime.fromtimestamp((T0 + 600_000) / 1000, timezone.utc)).snapshots == 1
+    assert store.stats()["trains_on_corridor"] == 1
+
+
+def test_empty_stop_list_does_not_mark_off_route(tmp_path):
+    src = FakeSource()
+    src.status[9525] = {"fermate": []}
+    store = Store(tmp_path / "t.sqlite")
+    now = datetime.fromtimestamp((T0 + 600_000) / 1000, timezone.utc)
+    poll_once(src, store, now)
+    row = store.db.execute("SELECT on_corridor FROM trains WHERE number = 9525").fetchone()
+    assert row[0] is None
+
+
+def test_upgrade_rechecks_trains_marked_off_route(tmp_path):
+    path = tmp_path / "t.sqlite"
+    store = Store(path)
+    store.db.execute("PRAGMA user_version = 1")
+    store.add_train(parse_board([board_row(9610)])[0], 1)
+    store.mark(f"S05043|9610|{MIDNIGHT}", on_corridor=False)
+    store.commit()
+    store.close()
+    store = Store(path)
+    assert store.db.execute("SELECT on_corridor FROM trains").fetchone()[0] is None

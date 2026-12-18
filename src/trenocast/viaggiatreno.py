@@ -12,6 +12,7 @@ import json
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -99,10 +100,14 @@ def parse_stops(status: dict[str, Any]) -> list[StopEvent]:
     return stops
 
 
-def serves_in_order(stops: list[StopEvent], first: str, then: str) -> bool:
-    """True if the train stops at `first` and later at `then`."""
+def serves_in_order(stops: list[StopEvent], first: str | Iterable[str], then: str | Iterable[str]) -> bool:
+    """True if the train stops at a station in `first` and later at one in `then`."""
+    first_ids = {first} if isinstance(first, str) else set(first)
+    then_ids = {then} if isinstance(then, str) else set(then)
     ids = [s.station_id for s in stops]
-    return first in ids and then in ids and ids.index(first) < ids.index(then)
+    firsts = [i for i, sid in enumerate(ids) if sid in first_ids]
+    thens = [i for i, sid in enumerate(ids) if sid in then_ids]
+    return bool(firsts and thens) and min(firsts) < max(thens)
 
 
 def is_finished(stops: list[StopEvent]) -> bool:

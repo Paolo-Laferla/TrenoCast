@@ -12,15 +12,18 @@ from .viaggiatreno import is_finished, parse_board, parse_stops, serves_in_order
 
 log = logging.getLogger("trenocast")
 
-# Station codes on ViaggiaTreno.
+# Station codes on ViaggiaTreno. Bologna has two: the surface station and the
+# underground high-speed platforms ("BOLOGNA C.LE/AV"), used by most Frecciarossas.
 BOLOGNA_CENTRALE = "S05043"
+BOLOGNA_CENTRALE_AV = "S05046"
 MILANO_CENTRALE = "S01700"
 
-# (board station, then must also stop at) for each direction.
-CORRIDOR = [
-    (BOLOGNA_CENTRALE, MILANO_CENTRALE),
-    (MILANO_CENTRALE, BOLOGNA_CENTRALE),
-]
+BOARDS = [BOLOGNA_CENTRALE, MILANO_CENTRALE]  # departure boards to read
+BOLOGNA = frozenset({BOLOGNA_CENTRALE, BOLOGNA_CENTRALE_AV})
+MILANO = frozenset({MILANO_CENTRALE})
+
+# Each direction: (stops in the first group, then later in the second).
+CORRIDOR = [(BOLOGNA, MILANO), (MILANO, BOLOGNA)]
 
 
 class Source(Protocol):
@@ -45,7 +48,7 @@ def poll_once(source: Source, store: Store, now: datetime | None = None) -> Poll
     result = PollResult()
 
     # 1. Discover trains leaving either end of the corridor.
-    for board_station, _ in CORRIDOR:
+    for board_station in BOARDS:
         try:
             for dep in parse_board(source.departures(board_station, now)):
                 store.add_train(dep, now_ms)
@@ -65,6 +68,8 @@ def poll_once(source: Source, store: Store, now: datetime | None = None) -> Poll
             continue
         result.trains_seen += 1
         stops = parse_stops(status)
+        if not stops:
+            continue  # no stop list yet: decide on a later poll instead of marking off-route
         on_corridor = any(serves_in_order(stops, a, b) for a, b in CORRIDOR)
         store.mark(train_key, on_corridor=on_corridor)
         if not on_corridor:

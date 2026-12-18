@@ -64,6 +64,11 @@ class Store:
         cols = {row[1] for row in self.db.execute("PRAGMA table_info(trains)")}
         if "scheduled_ms" not in cols:  # databases created by v0.1.0
             self.db.execute("ALTER TABLE trains ADD COLUMN scheduled_ms INTEGER")
+        if self.db.execute("PRAGMA user_version").fetchone()[0] < 2:
+            # v0.1 missed Bologna's high-speed platforms (S05046): re-check trains marked off-route.
+            self.db.execute("UPDATE trains SET on_corridor = NULL WHERE on_corridor = 0")
+            self.db.execute("PRAGMA user_version = 2")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()
