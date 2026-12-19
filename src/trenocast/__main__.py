@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,12 +16,25 @@ from .storage import Store
 from .viaggiatreno import Client
 
 log = logging.getLogger("trenocast")
-DEFAULT_DB = Path("data/trenocast.sqlite")
+
+
+def default_db() -> Path:
+    """Where the database lives unless --db is given.
+
+    On macOS it is kept in ~/Library/Application Support/TrenoCast, because macOS
+    blocks background jobs from reading ~/Documents, ~/Desktop and ~/Downloads.
+    TRENOCAST_DB overrides it; elsewhere it is ./data/trenocast.sqlite.
+    """
+    if env := os.environ.get("TRENOCAST_DB"):
+        return Path(env).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "TrenoCast" / "data" / "trenocast.sqlite"
+    return Path("data/trenocast.sqlite")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="trenocast")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite file (default: data/trenocast.sqlite)")
+    parser.add_argument("--db", type=Path, default=default_db(), help=f"SQLite file (default: {default_db()})")
     sub = parser.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect", help="poll ViaggiaTreno for Bologna-Milano trains")
     c.add_argument("--loop", type=int, metavar="SECONDS", help="keep polling every N seconds instead of once")

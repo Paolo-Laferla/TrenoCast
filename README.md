@@ -33,11 +33,11 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m trenocast stats              # what has been collected
 ```
 
-On macOS, `./scripts/install_macos.sh` installs a LaunchAgent that runs a pass every 5 minutes in the background; `./scripts/uninstall_macos.sh` removes it. The Mac must stay awake: on a laptop, plug it in and turn on "Prevent automatic sleeping when the display is off" in System Settings.
+On macOS, `./scripts/install_macos.sh` installs a LaunchAgent that runs a pass every 5 minutes in the background; `./scripts/uninstall_macos.sh` removes it. The running copy, the database and the log live in `~/Library/Application Support/TrenoCast`, because macOS blocks background jobs from reading `~/Documents`, so the repo itself can live anywhere. After changing the code, run the install script again to update the running copy. The Mac must stay awake: on a laptop, plug it in, keep the lid open and turn on "Prevent automatic sleeping when the display is off" in System Settings.
 
 ## Data and licensing
 
-ViaggiaTreno's endpoints are public but undocumented, and FS reserves rights over their content. TrenoCast polls gently (one request every half second, one pass every 5 minutes) and **does not publish raw data**: `data/` is git-ignored. Only code, models and aggregated statistics are shared. Code is MIT-licensed.
+ViaggiaTreno's endpoints are public but undocumented, and FS reserves rights over their content. TrenoCast polls gently (one request every half second, one pass every 5 minutes) and **does not publish raw data**: the database stays on the collecting machine and `data/` is git-ignored. Only code, models and aggregated statistics are shared. Code is MIT-licensed.
 
 ---
 
@@ -55,7 +55,7 @@ In Italia circa un treno Alta Velocità su tre arriva in ritardo considerando tu
 
 ### Avviare il collector
 
-Serve Python 3.10+. ViaggiaTreno blocca la maggior parte dei server cloud, quindi il collector gira su una connessione domestica (Mac, PC Linux o Raspberry Pi). I comandi sono quelli della sezione inglese; su macOS `./scripts/install_macos.sh` lo avvia in background ogni 5 minuti. Il Mac deve restare acceso e non in stop.
+Serve Python 3.10+. ViaggiaTreno blocca la maggior parte dei server cloud, quindi il collector gira su una connessione domestica (Mac, PC Linux o Raspberry Pi). I comandi sono quelli della sezione inglese; su macOS `./scripts/install_macos.sh` lo avvia in background ogni 5 minuti. Copia in esecuzione, database e log stanno in `~/Library/Application Support/TrenoCast`, perché macOS non permette ai processi in background di leggere `~/Documents`; dopo aver modificato il codice, rilancia lo script. Il Mac deve restare acceso e non in stop.
 
 ### Dati e licenze
 
